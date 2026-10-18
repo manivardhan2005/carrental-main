@@ -56,24 +56,24 @@ flowchart TD
 
 ## 💡 Key Engineering Highlights & Decisions
 
-### 1. Concurrency-Safe Booking Engine
-* **Problem:** In naive rental systems, simultaneous reservation requests for the same vehicle create race conditions leading to double bookings.
-* **Solution:** Engineered date-range overlap detection excluding cancelled records:
+### 1. ACID Concurrency-Safe Booking Engine
+* **Problem:** In rental systems, concurrent reservation attempts for the same vehicle create race conditions (Time-of-Check to Time-of-Use) that can cause double bookings.
+* **Solution:** Wrapped the availability verification and reservation creation inside a **MongoDB Session Transaction** (`session.withTransaction`). Active overlap queries run within the transaction:
   $$\text{Overlap} \iff (\text{pickup}_{\text{existing}} \le \text{return}_{\text{new}}) \land (\text{return}_{\text{existing}} \ge \text{pickup}_{\text{new}})$$
-  Requests conflicting with active reservations are immediately rejected with `409 Conflict`, enforcing strict inventory integrity.
+  Concurrent requests conflicting with active reservations are aborted atomically and rejected with `409 Conflict`, guaranteeing inventory consistency across distributed requests.
 
 ### 2. High-Performance Database Indexing
-* Configured MongoDB compound indexes for frequent query paths:
-  * `{ car: 1, status: 1, pickupDate: 1, returnDate: 1 }` for sub-millisecond availability lookups.
-  * `{ location: 1, isAvailable: 1 }` for location-filtered car inventory.
+* Configured MongoDB compound indexes tailored to primary read paths:
+  * `{ car: 1, status: 1, pickupDate: 1, returnDate: 1 }` to accelerate date overlap scans.
+  * `{ location: 1, isAvailable: 1 }` for fast city/region vehicle discovery.
   * Full-text compound search index across `brand`, `model`, `category`, and `location`.
 
 ### 3. Automated Asset Optimization Pipeline
 * Integrated **ImageKit CDN** with on-the-fly transformations:
-  * Automatic WebP format conversion.
+  * Automatic WebP format conversion for modern browsers.
   * Width constraint scaling (`1280px` for vehicle banners, `400px` for avatars).
-  * Auto-compression reducing initial image payloads by **~65%** without visual degradation.
-  * Fixed disk leak by guaranteeing immediate garbage collection of temporary multipart files via `fs.unlinkSync`.
+  * Auto-compression to significantly reduce image download payloads without perceptual quality loss.
+  * Guaranteed immediate garbage collection of temporary multipart files on disk via `fs.unlinkSync`.
 
 ### 4. Enterprise-Grade Security Practices
 * **Expirable JWTs:** Signed with 7-day expiration windows replacing open-ended tokens.
@@ -91,6 +91,8 @@ For testing and reviewing both user roles without registering new accounts:
 | :--- | :--- | :--- | :--- |
 | **Fleet Owner / Admin** | `owner@carrental.com` | `OwnerPass@123` | Vehicle management, booking approvals, revenue metrics |
 | **Standard Renter** | `renter@carrental.com` | `RenterPass@123` | Browsing fleet, reservation checkout, booking history |
+
+> **Note:** Run `npm run seed` inside the `server/` directory to instantly populate the database with these demo accounts and initial vehicle inventory.
 
 ---
 
@@ -215,11 +217,11 @@ npm test
 ```
 
 ```text
- ✓ tests/booking.test.js (4 tests)
+ ✓ tests/booking.test.js (7 tests)
  ✓ tests/auth.test.js (4 tests)
 
  Test Files  2 passed (2)
-      Tests  8 passed (8)
+      Tests  11 passed (11)
 ```
 
 ---
