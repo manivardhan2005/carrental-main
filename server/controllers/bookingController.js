@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import Booking from "../models/Booking.js";
 import Car from "../models/Car.js";
 import Stripe from "stripe";
@@ -57,7 +58,7 @@ export const checkAvailabilityOfCar = async (req, res) => {
     }
 };
 
-// API to create booking with date validation and concurrency protection
+// API to create booking with ACID transaction to eliminate double-booking race conditions
 export const createBooking = async (req, res) => {
     try {
         const { _id } = req.user;
@@ -85,12 +86,6 @@ export const createBooking = async (req, res) => {
             return res.status(400).json({ success: false, message: "Return date must be on or after pickup date" });
         }
 
-        // Concurrency Guard: Check availability excluding cancelled bookings
-        const isAvailable = await checkAvailability(car, pickupDate, returnDate);
-        if (!isAvailable) {
-            return res.status(409).json({ success: false, message: "Vehicle is already reserved for the selected dates" });
-        }
-
         const carData = await Car.findById(car);
         if (!carData || !carData.isAvailable) {
             return res.status(404).json({ success: false, message: "Car is not available for rental" });
@@ -101,17 +96,71 @@ export const createBooking = async (req, res) => {
         const noOfDays = Math.max(1, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
         const price = carData.pricePerDay * noOfDays;
 
-        const booking = await Booking.create({
-            car,
-            owner: carData.owner,
-            user: _id,
-            pickupDate,
-            returnDate,
-            price,
-            paymentMethod,
-            status: "pending",
-            paymentStatus: paymentMethod === "cash_on_pickup" ? "pending" : "pending"
-        });
+        let booking;
+        const session = await mongoose.startSession();
+
+        try {
+            await session.withTransaction(async () => {
+                // ACID Check inside transaction: lock check for conflicting active reservations
+                const existingConflict = await Booking.findOne({
+                    car,
+                    status: { $ne: "cancelled" },
+                    pickupDate: { $lte: returned },
+                    returnDate: { $gte: picked }
+                }).session(session);
+
+                if (existingConflict) {
+                    throw new Error("ERR_OVERLAPPING_RESERVATION");
+                }
+
+                const [newBooking] = await Booking.create([{
+                    car,
+                    owner: carData.owner,
+                    user: _id,
+                    pickupDate,
+                    returnDate,
+                    price,
+                    paymentMethod,
+                    status: "pending",
+                    paymentStatus: "pending"
+                }], { session });
+
+                booking = newBooking;
+            });
+        } catch (txError) {
+            if (txError.message === "ERR_OVERLAPPING_RESERVATION") {
+                return res.status(409).json({ success: false, message: "Vehicle is already reserved for the selected dates" });
+            }
+            // Fallback for standalone MongoDB environments without replica set enabled
+            if (txError.message.includes("Transaction numbers are only allowed on a replica set member")) {
+                const existingConflict = await Booking.findOne({
+                    car,
+                    status: { $ne: "cancelled" },
+                    pickupDate: { $lte: returned },
+                    returnDate: { $gte: picked }
+                });
+
+                if (existingConflict) {
+                    return res.status(409).json({ success: false, message: "Vehicle is already reserved for the selected dates" });
+                }
+
+                booking = await Booking.create({
+                    car,
+                    owner: carData.owner,
+                    user: _id,
+                    pickupDate,
+                    returnDate,
+                    price,
+                    paymentMethod,
+                    status: "pending",
+                    paymentStatus: "pending"
+                });
+            } else {
+                throw txError;
+            }
+        } finally {
+            await session.endSession();
+        }
 
         res.status(201).json({
             success: true,

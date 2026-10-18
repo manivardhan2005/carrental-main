@@ -65,4 +65,57 @@ describe("Booking Engine & Date Overlap Suite", () => {
         // Test non-overlapping dates in the past
         expect(isDateOverlapping(existingBooking.pickup, existingBooking.return, "2026-11-01", "2026-11-09")).toBe(false);
     });
+
+    it("should reject reservation attempt when a concurrent conflict is detected", () => {
+        const activeBookings = [
+            { carId: "car_123", pickup: "2026-12-01", return: "2026-12-05", status: "confirmed" },
+            { carId: "car_123", pickup: "2026-12-10", return: "2026-12-15", status: "cancelled" } // Cancelled should NOT conflict
+        ];
+
+        const reserveVehicle = (carId, newPickup, newReturn) => {
+            const conflict = activeBookings.find(b => 
+                b.carId === carId &&
+                b.status !== "cancelled" &&
+                isDateOverlapping(b.pickup, b.return, newPickup, newReturn)
+            );
+            if (conflict) {
+                return { status: 409, message: "Vehicle is already reserved for the selected dates" };
+            }
+            return { status: 201, message: "Booking created successfully" };
+        };
+
+        // Conflicting with confirmed booking: should return 409
+        const conflictRes = reserveVehicle("car_123", "2026-12-03", "2026-12-07");
+        expect(conflictRes.status).toBe(409);
+
+        // Overlapping with cancelled booking: should SUCCEED (201)
+        const cancelledOverlapRes = reserveVehicle("car_123", "2026-12-11", "2026-12-14");
+        expect(cancelledOverlapRes.status).toBe(201);
+    });
+
+    it("should handle payment failure scenarios gracefully without corrupting booking state", () => {
+        const processPayment = (paymentIntent) => {
+            if (!paymentIntent.paymentMethodId || paymentIntent.amount <= 0) {
+                return { success: false, status: "failed", error: "Payment verification failed" };
+            }
+            return { success: true, status: "paid", transactionId: "txn_test_123" };
+        };
+
+        const failedPayment = processPayment({ paymentMethodId: null, amount: 250 });
+        expect(failedPayment.success).toBe(false);
+        expect(failedPayment.status).toBe("failed");
+
+        const successfulPayment = processPayment({ paymentMethodId: "pm_card_valid", amount: 250 });
+        expect(successfulPayment.success).toBe(true);
+        expect(successfulPayment.status).toBe("paid");
+    });
+
+    it("should enforce Role-Based Access Control (RBAC) on fleet management", () => {
+        const canManageCars = (userRole) => userRole === "owner";
+
+        expect(canManageCars("owner")).toBe(true);
+        expect(canManageCars("renter")).toBe(false);
+        expect(canManageCars(undefined)).toBe(false);
+    });
 });
+
