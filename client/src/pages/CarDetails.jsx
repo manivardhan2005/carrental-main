@@ -13,23 +13,62 @@ const CarDetails = () => {
   const navigate = useNavigate();
   const [car, setCar] = useState(null)
   const currency = import.meta.env.VITE_CURRENCY
+  const [paymentOption, setPaymentOption] = useState('card')
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const handleSubmit = async(e)=>{
+  // Calculate rental duration and price breakdown
+  const rentalDays = (pickupDate && returnDate && new Date(returnDate) >= new Date(pickupDate))
+    ? Math.max(1, Math.ceil((new Date(returnDate) - new Date(pickupDate)) / (1000 * 60 * 60 * 24)))
+    : 1
+
+  const basePrice = (car?.pricePerDay || 0) * rentalDays
+  const serviceFee = Math.round(basePrice * 0.05)
+  const totalPrice = basePrice + serviceFee
+
+  const handleSubmit = async (e) => {
     e.preventDefault()
+    if (!pickupDate || !returnDate) {
+      return toast.error("Please select both pickup and return dates")
+    }
+    if (new Date(returnDate) < new Date(pickupDate)) {
+      return toast.error("Return date must be on or after pickup date")
+    }
+
     try {
-      const {data} = await axios.post('/api/booking/create',{
+      setIsSubmitting(true)
+      const { data } = await axios.post('/api/booking/create', {
         car: id,
         pickupDate,
-        returnDate
+        returnDate,
+        paymentMethod: paymentOption
       })
-      if(data.success){
-        toast.success(data.message)
+
+      if (data.success) {
+        toast.success(data.message || "Booking reserved successfully!")
+
+        if (paymentOption === 'card' && data.booking?._id) {
+          try {
+            const checkoutRes = await axios.post('/api/booking/stripe-checkout', {
+              bookingId: data.booking._id
+            })
+            if (checkoutRes.data.url) {
+              window.location.href = checkoutRes.data.url
+              return
+            } else if (checkoutRes.data.isMock) {
+              toast.success("Payment verified (Test Mode)!")
+            }
+          } catch (err) {
+            console.warn("Payment flow note:", err.message)
+          }
+        }
         navigate('/my-bookings')
-      }else{
+      } else {
         toast.error(data.message)
       }
     } catch (error) {
-      toast.error(error.message)
+      toast.error(error.response?.data?.message || error.message)
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
@@ -117,27 +156,78 @@ const CarDetails = () => {
             initial={{opacity: 0, y: 30}}
             animate={{opacity: 1,y: 0}}
             transition={{duration: 0.6, delay: 0.5}}
-            onSubmit={handleSubmit} className='shadow-lg h-max sticky top-18 rounded-xl p-6 space-y-6 text-gray-500'>
+            onSubmit={handleSubmit} className='shadow-lg h-max sticky top-18 rounded-xl p-6 space-y-5 text-gray-500 bg-white border border-gray-100'>
 
-              <p className='flex items-center justify-between text-2xl text-gray-800 font-semibold'>{currency}{car.pricePerDay} <span className='text-base text-gray-400 font-normal'>per day</span></p>
+              <div className='flex items-baseline justify-between'>
+                <p className='text-2xl text-gray-800 font-semibold'>{currency}{car.pricePerDay} <span className='text-base text-gray-400 font-normal'>/ day</span></p>
+                <span className='text-xs px-2.5 py-1 bg-green-50 text-green-700 rounded-full font-medium'>Available Now</span>
+              </div>
               
-              <hr className='border-bordercolor my-6' />
+              <hr className='border-bordercolor' />
 
-              <div className='flex flex-col gap-2'>  
-                  <label htmlFor="pickup-date">Pickup Date</label>
-                  <input value={pickupDate} onChange={(e)=>setPickupDate(e.target.value)} type="date" className='border border-bordercolor px-3 py-2 rounded-lg'
+              <div className='flex flex-col gap-1.5'>  
+                  <label htmlFor="pickup-date" className='text-xs font-semibold text-gray-700 uppercase tracking-wider'>Pickup Date</label>
+                  <input value={pickupDate} onChange={(e)=>setPickupDate(e.target.value)} type="date" className='border border-bordercolor px-3 py-2 rounded-lg text-sm text-gray-700 outline-none focus:border-primary'
                    required id='pickup-date' min={new Date().toISOString().split('T')[0]} />
               </div>
 
-              <div className='flex flex-col gap-2'>  
-                  <label htmlFor="Return date">Return Date</label>
-                  <input value={returnDate} onChange={(e)=>setReturnDate(e.target.value)} type="date" className='border border-bordercolor px-3 py-2 rounded-lg'
-                   required id='return-date' />
+              <div className='flex flex-col gap-1.5'>  
+                  <label htmlFor="return-date" className='text-xs font-semibold text-gray-700 uppercase tracking-wider'>Return Date</label>
+                  <input value={returnDate} onChange={(e)=>setReturnDate(e.target.value)} type="date" className='border border-bordercolor px-3 py-2 rounded-lg text-sm text-gray-700 outline-none focus:border-primary'
+                   required id='return-date' min={pickupDate || new Date().toISOString().split('T')[0]} />
               </div>
 
-              <button className='w-full bg-primary hover:bg-primary-dull transition-all py-3 font-medium text-white rounded-xl cursor-pointer'>Book Now</button>
+              {/* Payment Method Selector */}
+              <div className='flex flex-col gap-1.5 pt-1'>
+                <label className='text-xs font-semibold text-gray-700 uppercase tracking-wider'>Payment Method</label>
+                <div className='grid grid-cols-2 gap-2 text-xs'>
+                  <button
+                    type='button'
+                    onClick={()=> setPaymentOption('card')}
+                    className={`py-2 px-3 rounded-lg border text-center font-medium transition-all ${
+                      paymentOption === 'card' ? 'border-primary bg-primary/10 text-primary' : 'border-gray-200 text-gray-600 hover:border-gray-300'
+                    }`}
+                  >
+                    Card / Stripe
+                  </button>
+                  <button
+                    type='button'
+                    onClick={()=> setPaymentOption('cash_on_pickup')}
+                    className={`py-2 px-3 rounded-lg border text-center font-medium transition-all ${
+                      paymentOption === 'cash_on_pickup' ? 'border-primary bg-primary/10 text-primary' : 'border-gray-200 text-gray-600 hover:border-gray-300'
+                    }`}
+                  >
+                    Pay at Pickup
+                  </button>
+                </div>
+              </div>
 
-              <p className='text-center text-sm'>No credit card required to reserve</p>
+              {/* Live Price Breakdown */}
+              <div className='bg-gray-50 rounded-lg p-3 space-y-2 text-xs text-gray-600 border border-gray-100'>
+                <div className='flex justify-between'>
+                  <span>{currency}{car.pricePerDay} × {rentalDays} day{rentalDays > 1 ? 's' : ''}</span>
+                  <span className='font-medium text-gray-800'>{currency}{basePrice}</span>
+                </div>
+                <div className='flex justify-between'>
+                  <span>Service & Insurance fee (5%)</span>
+                  <span className='font-medium text-gray-800'>{currency}{serviceFee}</span>
+                </div>
+                <hr className='border-gray-200' />
+                <div className='flex justify-between text-sm font-semibold text-gray-900'>
+                  <span>Total Amount</span>
+                  <span className='text-primary'>{currency}{totalPrice}</span>
+                </div>
+              </div>
+
+              <button 
+                type='submit' 
+                disabled={isSubmitting}
+                className='w-full bg-primary hover:bg-primary-dull disabled:opacity-50 transition-all py-3 font-medium text-white rounded-xl cursor-pointer shadow-md'
+              >
+                {isSubmitting ? 'Processing...' : paymentOption === 'card' ? 'Reserve & Pay Online' : 'Confirm Reservation'}
+              </button>
+
+              <p className='text-center text-xs text-gray-400'>Free cancellation up to 24 hours before pickup</p>
 
             </motion.form>
         </div>

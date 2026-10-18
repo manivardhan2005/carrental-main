@@ -1,4 +1,4 @@
-import { createContext, use, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import axios from "axios"
 import { toast } from "react-hot-toast"
 import { useNavigate } from "react-router-dom"  
@@ -10,7 +10,7 @@ export const AppContext = createContext();
 export const AppProvider = ({children})=>{
 
     const navigate = useNavigate()
-    const currency = import.meta.env.VITE_CURRENCY
+    const currency = import.meta.env.VITE_CURRENCY || '$'
 
     const [token, setToken] = useState(null)
     const [user, setUser] = useState(null)
@@ -32,48 +32,58 @@ export const AppProvider = ({children})=>{
                 navigate('/')
             }
         } catch (error) {
-            toast.error(error.message)
+            if (error.response?.status === 401) {
+                localStorage.removeItem('token')
+                setToken(null)
+                setUser(null)
+                setIsOwner(false)
+            } else {
+                toast.error(error.response?.data?.message || error.message)
+            }
         }
     }
 
-    // unction to fetch all cars from the server
+    // function to fetch all cars from the server
     const fetchCars = async ()=>{
         try {
             const {data} = await axios.get('/api/user/cars')
             data.success ? setCars(data.cars) : toast.error(data.message)
         } catch (error) {
-            toast.error(error.message)
+            toast.error(error.response?.data?.message || error.message)
         }
     }
 
-    // functtion to log out user
+    // function to log out user
     const logout = ()=>{
         localStorage.removeItem('token')
         setToken(null)
         setUser(null)
         setIsOwner(false)
-        axios.defaults.headers.common['Authorization'] = ''
+        delete axios.defaults.headers.common['Authorization']
         toast.success('You have been logged out')
     }
 
-    // use effect to retrive the token from the localstorage
+    // use effect to retrieve the token from localstorage
     useEffect(()=>{
-        const token = localStorage.getItem('token')
-        setToken(token)
+        const savedToken = localStorage.getItem('token')
+        if (savedToken) setToken(savedToken)
         fetchCars()
     },[])
 
-    // useeffect to fetch user data when token is available
+    // use effect to fetch user data when token is available
     useEffect(()=>{
         if(token){
-            axios.defaults.headers.common['Authorization'] = `${token}`
+            axios.defaults.headers.common['Authorization'] = `Bearer ${token}`
             fetchUser()
+        } else {
+            delete axios.defaults.headers.common['Authorization']
         }
     },[token])
 
     const value = {
         navigate, currency, axios, user, setUser, token, setToken, isOwner, setIsOwner, fetchUser, showLogin, setShowLogin, logout, fetchCars, cars, setCars, pickupDate, setPickupDate, returnDate, setReturnDate
     }
+
     return (
         <AppContext.Provider value={value}>
             { children }
