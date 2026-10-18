@@ -6,7 +6,8 @@
   "scripts": {
     "server": "nodemon server.js",
     "start": "node server.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "seed": "node scripts/seed.js"
   },
   "keywords": [],
   "author": "",
