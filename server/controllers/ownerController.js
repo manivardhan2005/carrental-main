@@ -19,10 +19,17 @@ export const changeRoleToOwner = async (req,res)=>{
 // api to list car
 
 export const addCar = async (req,res)=>{
+    const imageFile = req.file;
     try {
         const {_id} = req.user;
+        if (!req.body.carData) {
+            return res.status(400).json({success: false, message: "Car data is required"});
+        }
+        if (!imageFile) {
+            return res.status(400).json({success: false, message: "Car image is required"});
+        }
+
         let car = JSON.parse(req.body.carData);
-        const imageFile = req.file;
 
         const fileBuffer = fs.readFileSync(imageFile.path)
         const response = await imagekit.upload({
@@ -30,6 +37,11 @@ export const addCar = async (req,res)=>{
             fileName: imageFile.originalname,
             folder: "/cars"
           });
+
+        // Clean up temporary disk file
+        if (fs.existsSync(imageFile.path)) {
+            fs.unlinkSync(imageFile.path);
+        }
 
         // optimization through imagekit URL transformation
         var optimizedImageUrl = imagekit.url({
@@ -44,10 +56,13 @@ export const addCar = async (req,res)=>{
         const image = optimizedImageUrl;
         await Car.create({...car, owner: _id, image})
 
-        res.json({success: true,message: "Car added"})
+        res.status(201).json({success: true, message: "Car added successfully"})
     } catch (error) {
-        console.log(error.message);
-        res.json({success: false, message: error.message})
+        if (imageFile && fs.existsSync(imageFile.path)) {
+            fs.unlinkSync(imageFile.path);
+        }
+        console.error("AddCar Error:", error.message);
+        res.status(500).json({success: false, message: error.message})
     }
 }
 
@@ -136,11 +151,14 @@ export const getDashboardData = async (req,res) => {
     }
 }
 
-// api to update  user image
+// api to update user image
 export const updateUserImage = async (req,res)=>{
+    const imageFile = req.file;
     try {
         const {_id} = req.user;
-        const imageFile = req.file;
+        if (!imageFile) {
+            return res.status(400).json({success: false, message: "Image is required"});
+        }
         //upload image to imagekit
         const fileBuffer = fs.readFileSync(imageFile.path)
         const response = await imagekit.upload({
@@ -148,6 +166,12 @@ export const updateUserImage = async (req,res)=>{
             fileName: imageFile.originalname,
             folder: '/users'
         })
+
+        // Clean up temporary disk file
+        if (fs.existsSync(imageFile.path)) {
+            fs.unlinkSync(imageFile.path);
+        }
+
         // optimization through imagekit url transformations
         var optimizedImageUrl = imagekit.url({
             path: response.filePath,
@@ -160,9 +184,12 @@ export const updateUserImage = async (req,res)=>{
 
         const image = optimizedImageUrl;
         await User.findByIdAndUpdate(_id, {image});
-        res.json({success: true, message: "Image updated"})
+        res.status(200).json({success: true, message: "Image updated successfully"})
     } catch (error) {
-        console.log(error.message);
-        res.json({success: false, message: error.message})
+        if (imageFile && fs.existsSync(imageFile.path)) {
+            fs.unlinkSync(imageFile.path);
+        }
+        console.error("UpdateUserImage Error:", error.message);
+        res.status(500).json({success: false, message: error.message})
     }
 }

@@ -18,6 +18,10 @@ const carSchema = new mongoose.Schema({
     isAvailable: {type: Boolean, default: true},
 },{timestamps: true})
 
+// Optimized indexes for searching and filtering
+carSchema.index({ location: 1, isAvailable: 1 });
+carSchema.index({ brand: 'text', model: 'text', category: 'text', location: 'text' });
+
 const Car = mongoose.model('Car',carSchema)
 
 export default Car;

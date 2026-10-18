@@ -1,20 +1,33 @@
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 
-
-export const protect = async (req,res,next)=>{
-    const token = req.headers.authorization;
-    if(!token){
-        return res.json({success: false, message: "not authorized"})
+export const protect = async (req, res, next) => {
+    let token = req.headers.authorization;
+    if (!token) {
+        return res.status(401).json({ success: false, message: "Not authorized, no token provided" });
     }
+
+    // Support Bearer <token> format
+    if (token.startsWith("Bearer ")) {
+        token = token.split(" ")[1];
+    }
+
     try {
-        const userId = jwt.decode(token, process.env.JWT_SECRET)
-        if(!userId){
-            return res.json({success: false, message:  "not authorized"})
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        const userId = decoded.id || decoded;
+
+        if (!userId) {
+            return res.status(401).json({ success: false, message: "Not authorized, invalid token payload" });
         }
-        req.user = await User.findById(userId).select("-password")
+
+        const user = await User.findById(userId).select("-password");
+        if (!user) {
+            return res.status(401).json({ success: false, message: "User not found" });
+        }
+
+        req.user = user;
         next();
     } catch (error) {
-        return res.json({success: false, message: "not authorized"})
+        return res.status(401).json({ success: false, message: "Not authorized, token verification failed" });
     }
-}
+};
