@@ -1,7 +1,7 @@
 {
-  "name": "server",
+  "name": "velocity-server",
   "version": "1.0.0",
-  "description": "",
+  "description": "Enterprise-grade REST API backend for Velocity Car Rental platform with ACID booking transactions, ImageKit CDN, and Stripe checkout.",
   "main": "server.js",
   "scripts": {
     "server": "nodemon server.js",

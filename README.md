@@ -1,22 +1,29 @@
 # 🚗 Velocity - Modern Full-Stack Car Rental Platform
 
-[![CI Pipeline](https://github.com/manivardhan2005/carrental-main/actions/workflows/ci.yml/badge.svg)](https://github.com/manivardhan2005/carrental-main/actions)
 [![React 19](https://img.shields.io/badge/React-19.1.0-blue.svg)](https://react.dev/)
 [![Node.js](https://img.shields.io/badge/Node.js-20.x-green.svg)](https://nodejs.org/)
 [![Express](https://img.shields.io/badge/Express-5.1.0-lightgrey.svg)](https://expressjs.com/)
 [![MongoDB](https://img.shields.io/badge/MongoDB-Atlas-brightgreen.svg)](https://www.mongodb.com/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-v4-38B2AC.svg)](https://tailwindcss.com/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](https://www.docker.com/)
-[![Vitest](https://img.shields.io/badge/Tests-Vitest-yellow.svg)](https://vitest.dev/)
+[![Vitest](https://img.shields.io/badge/Tests-11%20Passed-brightgreen.svg)](https://vitest.dev/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-> A production-ready, peer-to-peer car rental web platform engineered with **React 19, Node.js, Express, MongoDB Atlas, and Stripe**. Built with concurrency-safe booking logic, automated image optimization, and containerized deployment.
+> A production-grade, peer-to-peer car rental platform engineered with **React 19, Node.js, Express 5, MongoDB Atlas, and Stripe**. Built with ACID-compliant booking transactions, ImageKit asset optimization pipelines, and containerized deployment.
 
 🔗 **Live Production Demo:** [https://carrental-zeta-nine.vercel.app/](https://carrental-zeta-nine.vercel.app/)
 
 ---
 
+## 📑 Sub-Module Documentation
+* 🖥️ **[Frontend Client Architecture (`client/README.md`)](./client/README.md)** — React 19, Tailwind CSS v4, Motion, and state management.
+* ⚙️ **[Backend API Architecture (`server/README.md`)](./server/README.md)** — Express 5 REST API, ACID transactions, and Vitest test suites.
+
+---
+
 ## 📌 System Architecture
 
+### 1. High-Level System Architecture
 ```mermaid
 flowchart TD
     subgraph Client["Frontend Client (React 19 + Vite + Tailwind v4)"]
@@ -50,6 +57,90 @@ flowchart TD
     Server -->|Mongoose Queries| Mongo
     Server -->|Asset Optimization| ImageKit
     Server -->|Checkout Sessions| StripeAPI
+```
+
+---
+
+### 2. ACID Booking & Concurrency Lifecycle
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Renter as Renter / Client
+    participant API as Express API Server
+    participant DB as MongoDB Atlas Session
+    participant Stripe as Stripe Gateway
+
+    Renter->>API: POST /api/booking/create (carId, dates, paymentMethod)
+    API->>API: Validate dates (picked >= today, returned >= picked)
+    API->>DB: startSession() & session.startTransaction()
+    API->>DB: findOne({ car, status != 'cancelled', overlap: true }).session(session)
+    
+    alt Overlap Detected (Double-Booking Conflict)
+        DB-->>API: Conflicting reservation found
+        API->>DB: abortTransaction()
+        API-->>Renter: 409 Conflict: Vehicle already reserved
+    else Car Available
+        DB-->>API: No overlap confirmed
+        API->>DB: Booking.create([bookingData], { session })
+        API->>DB: commitTransaction()
+        
+        alt Payment via Stripe
+            API->>Stripe: checkout.sessions.create(amount, bookingRef)
+            Stripe-->>API: session.url
+            API-->>Renter: 201 Created (checkoutUrl)
+            Renter->>Stripe: Complete payment
+            Stripe-->>Renter: Redirect to /my-bookings?payment_success=true
+        else Pay on Pickup
+            API-->>Renter: 201 Created (Reservation Confirmed)
+        end
+    end
+```
+
+---
+
+### 3. Entity-Relationship Diagram (ERD)
+```mermaid
+erDiagram
+    USER ||--o{ CAR : owns
+    USER ||--o{ BOOKING : places
+    CAR ||--o{ BOOKING : contains
+
+    USER {
+        ObjectId _id PK
+        string name
+        string email UK
+        string password "hashed with bcrypt"
+        string role "user | owner"
+        string image
+        date createdAt
+    }
+
+    CAR {
+        ObjectId _id PK
+        ObjectId owner FK
+        string brand
+        string model
+        string category "Sedan | SUV | Luxury | Electric"
+        number year
+        number pricePerDay
+        string location "Indexed"
+        string image "ImageKit WebP URL"
+        boolean isAvailable
+    }
+
+    BOOKING {
+        ObjectId _id PK
+        ObjectId car FK
+        ObjectId user FK
+        ObjectId owner FK
+        date pickupDate "Compound Indexed"
+        date returnDate "Compound Indexed"
+        string status "pending | confirmed | cancelled"
+        string paymentStatus "pending | paid | refunded"
+        string paymentMethod "card | cash_on_pickup"
+        number price
+        string transactionId
+    }
 ```
 
 ---
@@ -141,17 +232,12 @@ For testing and reviewing both user roles without registering new accounts:
 
 ## 🚀 Local Development Setup
 
-### Prerequisites
-* Node.js 20+
-* MongoDB local instance or MongoDB Atlas URI
-* Docker & Docker Compose (Optional)
-
 ### Option 1: Native Installation
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/manivardhan2005/carrental-main.git
-   cd carrental-main
+   git clone https://github.com/manivardhan2005/velocity-car-rental.git
+   cd velocity-car-rental
    ```
 
 2. **Configure Environment Variables:**
@@ -164,7 +250,7 @@ For testing and reviewing both user roles without registering new accounts:
    IMAGEKIT_PUBLIC_KEY=your_imagekit_public_key
    IMAGEKIT_PRIVATE_KEY=your_imagekit_private_key
    IMAGEKIT_URL_ENDPOINT=your_imagekit_endpoint
-   STRIPE_SECRET_KEY=your_stripe_secret_key_optional
+   STRIPE_SECRET_KEY=sk_test_your_stripe_secret_key
    ```
 
    **`client/.env`:**
@@ -179,6 +265,7 @@ For testing and reviewing both user roles without registering new accounts:
    ```bash
    cd server
    npm install
+   npm run seed    # (Optional) Seed demo accounts
    npm run server
    ```
 
@@ -201,9 +288,9 @@ Run the entire stack (MongoDB + Express Backend + React Nginx Frontend) with a s
 docker compose up --build
 ```
 
-* **Frontend:** [http://localhost](http://localhost)
-* **Backend API:** [http://localhost:3000](http://localhost:3000)
-* **API Health Check:** [http://localhost:3000/health](http://localhost:3000/health)
+* **Frontend Web:** [http://localhost](http://localhost)
+* **Backend REST API:** [http://localhost:3000](http://localhost:3000)
+* **Health Endpoint:** [http://localhost:3000/health](http://localhost:3000/health)
 
 ---
 

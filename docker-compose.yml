@@ -1,13 +1,13 @@
 services:
-  # MongoDB Service
+  # MongoDB Database Service
   mongodb:
     image: mongo:7.0
-    container_name: carrental-mongo
+    container_name: velocity-db
     restart: always
     ports:
       - "27017:27017"
     environment:
-      MONGO_INITDB_DATABASE: car-rental
+      MONGO_INITDB_DATABASE: velocity-rental
     volumes:
       - mongo-data:/data/db
 
@@ -16,7 +16,7 @@ services:
     build:
       context: ./server
       dockerfile: Dockerfile
-    container_name: carrental-backend
+    container_name: velocity-api
     restart: always
     ports:
       - "3000:3000"
@@ -31,12 +31,12 @@ services:
     depends_on:
       - mongodb
 
-  # React Frontend Service
+  # React Frontend Web Application
   frontend:
     build:
       context: ./client
       dockerfile: Dockerfile
-    container_name: carrental-frontend
+    container_name: velocity-web
     restart: always
     ports:
       - "80:80"

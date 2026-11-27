@@ -1,7 +1,8 @@
 {
-  "name": "client",
+  "name": "velocity-client",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Frontend client for Velocity Car Rental platform built with React 19, Tailwind CSS v4, and Motion.",
   "type": "module",
   "scripts": {
     "dev": "vite",
